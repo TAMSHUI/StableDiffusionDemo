@@ -1,0 +1,12 @@
+# Core dependencies (required)
+PySide6>=6.6.0
+numpy>=1.24.0
+Pillow>=10.0.0
+tokenizers>=0.15.0
+huggingface-hub>=1.0.0
+
+# ONNX Runtime (required for real model inference)
+onnxruntime>=1.17.0
+
+# For Qualcomm NPU support (install separately on Snapdragon devices):
+# pip install onnxruntime-qnn

@@ -1,0 +1,43 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+dist/
+build/
+*.egg
+
+# Virtual environment
+.venv/
+venv/
+sd_npu_demo/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+Thumbs.db
+Desktop.ini
+.DS_Store
+
+# Logs
+*.log
+_qnn.log
+
+# Model zip (too large for git, keep extracted files via LFS or download script)
+model/sd21_x_elite.zip
+model/temp_extract/
+model/stable_diffusion_v2_1-precompiled_qnn_onnx-w8a16-qualcomm_snapdragon_x_elite/
+model/test_output.png
+model/test_epsilon.png
+
+# Output images
+output/
+
+# Offline installer build artifacts
+dist/
+offline_installer/
+StableDiffusionNPU_v1.0_Offline.zip

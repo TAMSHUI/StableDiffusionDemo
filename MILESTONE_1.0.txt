@@ -1,0 +1,207 @@
+===============================================================================
+  Stable Diffusion NPU Demo — 里程碑 1.0 版本记录
+  日期: 2026年3月25日
+===============================================================================
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+一、项目概述
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+本项目是一个基于 Qualcomm Snapdragon X Elite NPU 的 Stable Diffusion v2.1
+文本生成图像演示应用。采用 Windows 11 Fluent Design 风格界面，展示了
+Snapdragon NPU 的 AI 推理加速能力。
+
+参考来源: https://github.com/qualcomm/ai-hub-apps/tree/main/apps/windows/python/StableDiffusion
+模型来源: https://huggingface.co/qualcomm/Stable-Diffusion-v2.1
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+二、实现的功能
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+1. NPU 加速推理
+   - 通过 ONNX Runtime QNN 执行提供程序在 Qualcomm NPU 上运行 Stable Diffusion
+   - 自动检测 NPU 可用性，不支持时回退到 CPU 模式
+   - 使用 Qualcomm 预编译量化模型 (PRECOMPILED_QNN_ONNX w8a16)
+
+2. Windows 11 原生 GUI
+   - PySide6 实现的 Fluent Design 暗色主题界面
+   - Segoe UI Variable 字体、圆角卡片、4px 进度条
+   - 响应式布局，支持高 DPI 缩放
+
+3. 完整的 Stable Diffusion 推理管线
+   - CLIP 文本编码 (text_encoder.onnx)
+   - UNet 去噪循环 (unet.onnx, 支持 classifier-free guidance)
+   - VAE 解码 (vae.onnx)
+   - 纯 NumPy 实现的 Euler Discrete 调度器（零 PyTorch 依赖）
+
+4. 量化模型支持
+   - 从 metadata.yaml 读取量化参数 (scale, zero_point)
+   - 正确的 uint16 affine quantization 量化/反量化
+   - 支持 Snapdragon X Elite 预编译 QNN ONNX 模型
+
+5. 实时性能监控
+   - 5 个指标卡片: 总耗时、文本编码、去噪处理、VAE 解码、每步耗时
+   - 每一步的进度条和耗时显示
+   - NPU/CPU/DEMO 设备标识
+
+6. 演示模式
+   - 无需模型文件即可展示完整 UI 工作流程
+   - 程序化生成的艺术图像（基于提示词关键字匹配颜色调板）
+
+7. 用户交互
+   - 多行提示词输入
+   - 4 个一键预设快捷提示词（日落、山景、猫咪、城市）
+   - 推理步数/引导强度/随机种子 参数调整
+   - 随机种子按钮
+   - 图像保存 (PNG/JPEG)
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+三、技术栈
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+运行环境:
+  - Python 3.12 ARM64 (Windows on ARM)
+  - Windows 11 Snapdragon X Elite
+
+核心依赖:
+  - PySide6 6.11.0         — GUI 框架
+  - onnxruntime-qnn 1.24.4 — NPU 推理引擎
+  - numpy 2.4.3            — 数值计算
+  - tokenizers 0.22.2      — CLIP 文本分词
+  - huggingface-hub 1.7.2  — 模型下载
+  - Pillow 12.1.1          — 图像处理
+
+模型文件 (Qualcomm 预编译 QNN ONNX, Snapdragon X Elite):
+  - text_encoder.onnx + text_encoder_qairt_context.bin (378 MB)
+  - unet.onnx + unet_qairt_context.bin (841 MB)
+  - vae.onnx + vae_qairt_context.bin (62 MB)
+  - tokenizer.json (CLIP ViT-L/14)
+  - metadata.yaml (量化参数)
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+四、项目结构
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+StableDiffusion/
+├── main.py                     — 应用入口 (支持 --demo, --model-dir, -v)
+├── requirements.txt            — Python 依赖清单
+├── setup.ps1                   — 环境安装脚本
+├── download_models.py          — 模型下载脚本
+├── README.md                   — 英文项目文档
+├── MILESTONE_1.0.txt           — 本文件（里程碑记录）
+├── app/
+│   ├── __init__.py             — 包初始化
+│   ├── npu_engine.py           — NPU 推理引擎封装
+│   ├── pipeline.py             — Stable Diffusion 推理管线
+│   ├── scheduler.py            — Euler Discrete 调度器 (纯 NumPy)
+│   ├── demo_pipeline.py        — 演示模式管线
+│   └── ui/
+│       ├── __init__.py
+│       ├── main_window.py      — 主窗口 GUI
+│       └── styles.py           — Windows 11 Fluent Design 主题
+├── model/                      — ONNX 模型文件目录
+│   ├── metadata.yaml
+│   ├── tokenizer.json
+│   ├── text_encoder.onnx
+│   ├── text_encoder_qairt_context.bin
+│   ├── unet.onnx
+│   ├── unet_qairt_context.bin
+│   ├── vae.onnx
+│   └── vae_qairt_context.bin
+└── output/                     — 生成图像保存目录
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+五、开发过程中的关键问题与解决方案
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+问题 1: ARM64 Windows 依赖兼容性
+  - transformers、diffusers、torch 无法在 ARM64 上安装 (safetensors 编译失败)
+  - 解决: 用 tokenizers + huggingface_hub 替代 transformers，
+          用纯 NumPy 调度器替代 diffusers，完全移除 torch 依赖
+
+问题 2: 模型数据格式误判
+  - 最初以为 uint16 是 FP16 位模式 (view(np.float16))
+  - 实际是 affine quantization: value = (uint16 - zero_point) * scale
+  - 解决: 从 metadata.yaml 读取每个张量的 scale/zero_point，
+          实现正确的 quantize/dequantize 函数
+
+问题 3: 预测类型错误
+  - SD v2.1 原始模型使用 v-prediction
+  - Qualcomm 量化后的模型实际使用 epsilon prediction
+  - 解决: 通过对比 epsilon vs v-prediction 的 latent std 扩散行为确认，
+          改用 epsilon prediction 后生成质量恢复正常
+
+问题 4: VAE 输入/输出范围
+  - 标准 SD 管线中 VAE 输入需要除以 0.18215
+  - Qualcomm 量化模型已内置该缩放，额外除以会溢出 VAE 输入量化范围
+  - VAE 输出范围 [0, 1] 而非 [-1, 1]
+  - 解决: 移除 /0.18215，输出直接 * 255
+
+问题 5: UNet 输入/输出名称
+  - 标准 SD 模型用 sample/timestep/encoder_hidden_states
+  - Qualcomm 模型用 latent/timestep/text_emb, 输出 output_latent
+  - 解决: 通过 session.get_inputs() 检查实际名称并对应
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+六、性能指标 (Snapdragon X Elite, 20步)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  总耗时:       ~4.5 秒
+  文本编码:     ~25 ms
+  去噪 (20步):  ~4.1 秒 (每步 ~205 ms)
+  VAE 解码:     ~290 ms
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+七、原始提示词记录 (与 AI 助手的对话)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+提示词 1:
+  "请你根据 https://github.com/qualcomm/ai-hub-apps/tree/main/apps/windows/python/StableDiffusion
+   这个页面的demo 帮我开发一个Windows11 原生的demo 应用程序用来展示NPU 的能力。"
+
+提示词 2:
+  "请你帮我直接开发成可以运行的状态。"
+
+提示词 3:
+  "请继续"（安装依赖、适配 ARM64）
+
+提示词 4:
+  "请你帮我把模型下载好"
+
+提示词 5:
+  "https://huggingface.co/qualcomm/Stable-Diffusion-v2.1 参考这个页面
+   我的机器是Snapdragon® X Elite"
+
+提示词 6:
+  "model目录我看了似乎你已经下载好了 只是你没发现，你再看看"
+
+提示词 7-10:
+  "生成的图片不对。" / "还是一样" / "还是一样 没有生成图片"
+  （逐步诊断修复: FP16误判 → 量化参数 → v-prediction → epsilon prediction → VAE缩放）
+
+提示词 11:
+  "请你以这一版本作为里程碑1.0..."
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+八、使用方法
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  正常模式:  python main.py
+  演示模式:  python main.py --demo
+  详细日志:  python main.py -v
+  指定模型:  python main.py --model-dir D:\models\sd21
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  里程碑 1.0 — 2026年3月25日
+  Stable Diffusion NPU Demo for Windows 11 Snapdragon X Elite
+
+===============================================================================
