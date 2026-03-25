@@ -36,11 +36,6 @@ def main():
         help="Path to directory containing ONNX model files",
     )
     parser.add_argument(
-        "--demo",
-        action="store_true",
-        help="Start in demo mode (no model files needed)",
-    )
-    parser.add_argument(
         "--verbose", "-v",
         action="store_true",
         help="Enable verbose logging",
@@ -64,7 +59,7 @@ def main():
     app.setFont(font)
 
     from app.ui.main_window import MainWindow
-    window = MainWindow(model_dir=args.model_dir, demo_mode=args.demo)
+    window = MainWindow(model_dir=args.model_dir)
     window.show()
 
     logger.info("Application window displayed.")

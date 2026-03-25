@@ -13,6 +13,7 @@ import numpy as np
 from PySide6.QtCore import (
     QSize,
     QThread,
+    QTimer,
     Qt,
     Signal,
     Slot,
@@ -41,7 +42,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..pipeline import GenerationConfig, GenerationResult, StableDiffusionPipeline
-from ..demo_pipeline import DemoPipeline
+from ..translator import Translator
 from .styles import get_stylesheet
 
 logger = logging.getLogger(__name__)
@@ -185,22 +186,26 @@ class ImagePreview(QLabel):
 class MainWindow(QMainWindow):
     """Primary application window with Windows 11 Fluent Design styling."""
 
-    def __init__(self, model_dir: str | None = None, demo_mode: bool = False):
+    def __init__(self, model_dir: str | None = None):
         super().__init__()
         self._model_dir = model_dir or DEFAULT_MODEL_DIR
-        self._pipeline = None  # StableDiffusionPipeline or DemoPipeline
+        self._pipeline = None
         self._gen_worker: GenerationWorker | None = None
         self._load_worker: ModelLoadWorker | None = None
         self._generation_count = 0
-        self._demo_mode = demo_mode
+        self._translator: Translator | None = None
+        self._translating = False
+        self._translate_timer = QTimer(self)
+        self._translate_timer.setSingleShot(True)
+        self._translate_timer.setInterval(500)
+        self._translate_timer.timeout.connect(self._do_translate)
 
         self._setup_window()
         self._build_ui()
         self._apply_theme("dark")
 
-        # Auto-start demo mode if requested
-        if demo_mode:
-            self._start_demo_mode()
+        # Load translator in background
+        self._init_translator()
 
     def _setup_window(self):
         self.setWindowTitle("Stable Diffusion NPU Demo — Windows 11")
@@ -280,32 +285,39 @@ class MainWindow(QMainWindow):
 
         return layout
 
-    def _build_model_section(self) -> QHBoxLayout:
-        layout = QHBoxLayout()
+    def _build_model_section(self) -> QVBoxLayout:
+        layout = QVBoxLayout()
         layout.setSpacing(8)
 
+        # Row 1: path input + browse
+        path_row = QHBoxLayout()
+        path_row.setSpacing(8)
+        path_label = QLabel("模型目录:")
+        path_label.setFixedWidth(65)
         self._model_path_input = QLineEdit(self._model_dir)
         self._model_path_input.setPlaceholderText("模型目录路径...")
 
-        browse_btn = QPushButton("浏览")
-        browse_btn.setFixedWidth(60)
+        browse_btn = QPushButton("📂 浏览")
+        browse_btn.setFixedWidth(70)
         browse_btn.clicked.connect(self._browse_model_dir)
 
-        self._load_btn = QPushButton("加载模型")
+        path_row.addWidget(path_label)
+        path_row.addWidget(self._model_path_input, stretch=1)
+        path_row.addWidget(browse_btn)
+
+        # Row 2: action buttons
+        btn_row = QHBoxLayout()
+        btn_row.setSpacing(10)
+
+        self._load_btn = QPushButton("⚡ 加载模型")
         self._load_btn.setObjectName("primary")
-        self._load_btn.setFixedWidth(100)
+        self._load_btn.setFixedHeight(36)
         self._load_btn.clicked.connect(self._load_models)
 
-        self._demo_btn = QPushButton("演示模式")
-        self._demo_btn.setFixedWidth(80)
-        self._demo_btn.setToolTip("无需模型文件，使用程序生成图像演示 UI")
-        self._demo_btn.clicked.connect(self._start_demo_mode)
+        btn_row.addWidget(self._load_btn, stretch=1)
 
-        layout.addWidget(QLabel("模型目录:"))
-        layout.addWidget(self._model_path_input, stretch=1)
-        layout.addWidget(browse_btn)
-        layout.addWidget(self._load_btn)
-        layout.addWidget(self._demo_btn)
+        layout.addLayout(path_row)
+        layout.addLayout(btn_row)
 
         return layout
 
@@ -313,32 +325,46 @@ class MainWindow(QMainWindow):
         layout = QVBoxLayout()
         layout.setSpacing(6)
 
-        header = QLabel("提示词 (Prompt)")
-        header.setObjectName("sectionHeader")
+        # Chinese input
+        zh_header = QLabel("中文提示词 (自动翻译)")
+        zh_header.setObjectName("sectionHeader")
+
+        self._zh_prompt_input = QTextEdit()
+        self._zh_prompt_input.setPlaceholderText(
+            "请输入中文图像描述...❪← “海边美丽的日落”"
+        )
+        self._zh_prompt_input.setFixedHeight(60)
+        self._zh_prompt_input.textChanged.connect(self._on_zh_text_changed)
+
+        # English input (translated or manually entered)
+        en_header = QLabel("English Prompt (发送给 Stable Diffusion)")
+        en_header.setObjectName("sectionHeader")
 
         self._prompt_input = QTextEdit()
         self._prompt_input.setPlaceholderText(
-            "请输入图像描述...\n例如: A girl taking a walk at sunset"
+            "English prompt for image generation...\ne.g. A girl taking a walk at sunset"
         )
-        self._prompt_input.setFixedHeight(80)
-        self._prompt_input.setText("A girl taking a walk at sunset")
+        self._prompt_input.setFixedHeight(60)
+        self._prompt_input.setText("A beautiful sunset over the ocean with golden light")
 
-        layout.addWidget(header)
+        layout.addWidget(zh_header)
+        layout.addWidget(self._zh_prompt_input)
+        layout.addWidget(en_header)
         layout.addWidget(self._prompt_input)
 
-        # Quick prompt buttons
+        # Quick prompt buttons (Chinese -> auto translate)
         quick_layout = QHBoxLayout()
         quick_layout.setSpacing(6)
         quick_prompts = [
-            ("🌅 日落", "A beautiful sunset over the ocean with golden light"),
-            ("🏔️ 山景", "Majestic mountains with snow caps and a clear lake"),
-            ("🐱 猫咪", "A cute cat sitting on a windowsill, digital art style"),
-            ("🌃 城市", "A futuristic city skyline at night, cyberpunk style"),
+            ("🌅 日落", "海边美丽的日落，金色的光芒"),
+            ("🏔️ 山景", "雄伟的雪山和清澈的湖泊"),
+            ("🐱 猫咪", "一只可爱的猫坐在窗台上"),
+            ("🌃 城市", "未来城市的夜景，赛博朋克风格"),
         ]
         for label, prompt in quick_prompts:
             btn = QPushButton(label)
             btn.setFixedHeight(28)
-            btn.clicked.connect(lambda _, p=prompt: self._prompt_input.setText(p))
+            btn.clicked.connect(lambda _, p=prompt: self._set_zh_prompt(p))
             quick_layout.addWidget(btn)
 
         layout.addLayout(quick_layout)
@@ -459,20 +485,47 @@ class MainWindow(QMainWindow):
 
     # ---- Actions ----
 
+    def _init_translator(self):
+        """Load translator model in background."""
+        try:
+            self._translator = Translator()
+            self._translator.load()
+            logger.info("Translator loaded successfully")
+            self._update_status("翻译模型已加载。请加载 SD 模型。")
+        except Exception as e:
+            logger.warning(f"Translator failed to load: {e}")
+            self._translator = None
+
+    def _set_zh_prompt(self, text: str):
+        """Set Chinese prompt and trigger translation."""
+        self._zh_prompt_input.setText(text)
+
     @Slot()
-    def _start_demo_mode(self):
-        """Start demo mode without requiring any ONNX model files."""
-        self._demo_mode = True
-        self._load_btn.setEnabled(False)
-        self._demo_btn.setEnabled(False)
-        self._progress_bar.setValue(0)
+    def _on_zh_text_changed(self):
+        """Debounced: start timer on Chinese input change."""
+        if self._translating or not self._translator:
+            return
+        self._translate_timer.start()  # Restart 500ms timer
 
-        self._pipeline = DemoPipeline()
+    @Slot()
+    def _do_translate(self):
+        """Actually translate after debounce delay."""
+        if self._translating or not self._translator:
+            return
 
-        self._load_worker = ModelLoadWorker(self._pipeline)
-        self._load_worker.progress.connect(self._on_load_progress)
-        self._load_worker.finished.connect(self._on_load_finished)
-        self._load_worker.start()
+        zh_text = self._zh_prompt_input.toPlainText().strip()
+        if not zh_text:
+            return
+
+        self._translating = True
+        try:
+            en_text = self._translator.translate(zh_text)
+            if en_text:
+                self._prompt_input.setText(en_text)
+        except Exception as e:
+            logger.warning(f"Translation error: {e}")
+        finally:
+            self._translating = False
 
     @Slot()
     def _browse_model_dir(self):
@@ -518,9 +571,6 @@ class MainWindow(QMainWindow):
             if is_npu:
                 self._device_badge.setText("NPU")
                 self._device_badge.setObjectName("npu_badge")
-            elif isinstance(self._pipeline, DemoPipeline):
-                self._device_badge.setText("DEMO")
-                self._device_badge.setObjectName("cpu_badge")
             else:
                 self._device_badge.setText("CPU")
                 self._device_badge.setObjectName("cpu_badge")

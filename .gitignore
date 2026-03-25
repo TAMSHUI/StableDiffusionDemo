@@ -41,3 +41,10 @@ output/
 dist/
 offline_installer/
 StableDiffusionNPU_v1.0_Offline.zip
+
+# .NET build artifacts
+StableDiffusion.NET/bin/
+StableDiffusion.NET/obj/
+StableDiffusion.NET/publish/
+StableDiffusion.NET/_qnn.log
+*.user

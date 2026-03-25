@@ -1,0 +1,252 @@
+===============================================================================
+  Stable Diffusion NPU Demo — 里程碑 2.0 版本记录
+  日期: 2026年3月25日
+===============================================================================
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+一、版本概述
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+里程碑 2.0 是对整个项目的重大架构升级：从 Python/PySide6 迁移到 .NET 9/WPF，
+实现了零依赖部署。用户只需将文件夹拷贝到高通 ARM64 机器上，双击 exe 即可运行，
+无需安装 Python、.NET 运行时或任何其他依赖。
+
+核心变更: Python → C# .NET 9 WPF 完整重写
+部署方式: 自包含文件夹 (1.87 GB)，双击即运行
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+二、里程碑 1.0 → 2.0 变更记录
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+1. 架构迁移: Python → .NET 9 C#
+   - 整个项目从 Python/PySide6 重写为 C# .NET 9 WPF
+   - GUI 从 PySide6 QSS 样式迁移到 WPF XAML + FluentDark 资源字典
+   - ONNX Runtime 从 Python 包迁移到 Microsoft.ML.OnnxRuntime.QNN NuGet 包
+   - 调度器从 NumPy 重写为纯 C# 数学运算
+   - 分词器从 Python tokenizers 库重写为纯 C# BPE 实现
+
+2. OnnxRuntime 升级: 1.22.0 → 1.24.4
+   - 初始使用 1.22.0 版本，无法识别新版 QNN 上下文二进制 (EPContext 节点)
+   - 升级到 1.24.4 匹配模型编译使用的 QAIRT 2.42.0 / ORT 1.24.1
+
+3. QNN EP 集成修复
+   - 发现单文件发布 (PublishSingleFile) 与 QNN EP 不兼容
+     原因: QNN EP 需要通过文件路径加载 QnnHtp.dll，单文件模式下 native DLLs
+     被打包在 exe 内部，QNN 找不到
+   - 改为自包含文件夹发布 (exe + 253 个运行时 DLL 同目录)
+   - QNN backend_path 使用绝对路径 AppContext.BaseDirectory + "QnnHtp.dll"
+   - NpuEngine 添加 QnnHtp.dll 文件存在性检查，避免盲目调用导致崩溃
+   - 模型加载采用 forceQnn → CPU fallback 策略
+
+4. UI 暗色主题修复
+   - WPF 隐式 Window 样式无法从 ResourceDictionary 生效
+   - 解决: Window 标签直接设置 Background="#1B1B1B"/Foreground/FontFamily
+   - TextBox 编写完整 ControlTemplate (暗色背景、圆角、聚焦 accent 边框)
+   - 左侧面板改为卡片分组 (模型设置/提示词/参数)
+   - 底部添加暗色状态栏，替代修改 Window Title
+
+5. 全局异常处理
+   - 添加 DispatcherUnhandledException 处理器
+   - 添加 AppDomain.UnhandledException 处理器
+   - 添加 TaskScheduler.UnobservedTaskException 处理器
+   - 防止 QNN native 崩溃导致静默闪退
+
+6. 部署打包
+   - 创建 build_deploy.ps1 一键打包脚本
+   - 自动编译 → 复制运行时 → 复制模型 → 生成使用说明
+   - 输出完整部署文件夹，拷贝即用
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+三、2.0 版本实现的功能
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+1. .NET 9 WPF 原生应用
+   - 自包含部署，无需安装 .NET 运行时
+   - ARM64 原生编译，Snapdragon 平台最佳性能
+   - Windows 11 Fluent Design 暗色主题 (FluentDark.xaml)
+
+2. NPU 加速推理 (QNN Execution Provider)
+   - Microsoft.ML.OnnxRuntime.QNN 1.24.4
+   - 自动检测 QNN EP 可用性
+   - Qualcomm 预编译上下文二进制模型支持
+   - burst 性能模式
+
+3. Stable Diffusion v2.1 完整管线 (C#)
+   - ClipTokenizer.cs: CLIP BPE 分词器，解析 tokenizer.json
+   - Pipeline.cs: 完整推理管线 (文本编码 → 去噪 → VAE 解码)
+   - EulerDiscreteScheduler.cs: Euler 离散调度器 (epsilon 预测)
+   - Quantization.cs: uint16 affine 量化/反量化
+   - NpuEngine.cs: ONNX Runtime 封装，QNN/CPU 自动切换
+
+4. 中文→英文翻译 (MarianMT)
+   - Translator.cs: Helsinki-NLP/opus-mt-zh-en INT8 ONNX
+   - MarianTokenizer.cs: vocab.json 最长匹配分词
+   - 500ms 防抖自动翻译
+   - CPU 推理 (~50ms)
+
+5. Windows 11 暗色主题 UI
+   - 卡片式布局 (模型设置/提示词/参数/进度)
+   - 双输入框 (中文自动翻译 → 英文)
+   - 快捷提示词按钮 (日落/山景/猫咪/城市)
+   - 5 个性能指标卡片
+   - 设备标识 (NPU/CPU Badge)
+   - 图像预览 + 保存 (PNG/JPEG)
+
+6. 一键部署
+   - build_deploy.ps1 打包脚本
+   - 输出: dist\deploy\StableDiffusionNPU\ (1.87 GB)
+   - 双击 StableDiffusionNPU.exe 即可运行
+   - 零依赖: 无需 Python、.NET、网络
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+四、技术栈
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  框架:       .NET 9.0 (net9.0-windows), WPF
+  语言:       C# 13
+  推理引擎:   Microsoft.ML.OnnxRuntime.QNN 1.24.4
+  NPU:        QNNExecutionProvider + QnnHtp.dll (burst mode)
+  模型:       Stable Diffusion v2.1 (Qualcomm PRECOMPILED_QNN_ONNX w8a16)
+  翻译:       Helsinki-NLP/opus-mt-zh-en (MarianMT INT8 ONNX)
+  调度器:     Euler Discrete (epsilon prediction, 纯 C#)
+  目标平台:   Windows 11 ARM64 (Snapdragon X Elite / X Plus)
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+五、.NET 项目结构
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+StableDiffusion.NET/
+├── StableDiffusionNPU.csproj     — 项目文件 (.NET 9 WPF, ARM64)
+├── App.xaml / App.xaml.cs         — 应用入口 + 全局异常处理
+├── MainWindow.xaml                — WPF 主界面 (XAML 布局)
+├── MainWindow.xaml.cs             — 界面逻辑 (模型加载/图像生成/翻译)
+├── build_deploy.ps1               — 一键打包部署脚本
+├── Themes/
+│   └── FluentDark.xaml            — Windows 11 暗色主题资源字典
+└── Core/
+    ├── NpuEngine.cs               — ONNX Runtime 封装 (QNN/CPU 自动检测)
+    ├── Pipeline.cs                — SD v2.1 推理管线
+    ├── EulerDiscreteScheduler.cs  — Euler 调度器 (纯 C#)
+    ├── Quantization.cs            — uint16 量化/反量化
+    ├── ClipTokenizer.cs           — CLIP BPE 分词器
+    ├── Translator.cs              — 中英翻译 (MarianMT ONNX)
+    └── MarianTokenizer.cs         — MarianMT 分词器
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+六、部署文件结构
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+dist/deploy/StableDiffusionNPU/
+├── StableDiffusionNPU.exe          — 主程序 (自包含 .NET 9)
+├── *.dll (253 个)                  — .NET 运行时 + ORT + QNN native
+├── QnnHtp.dll                      — Qualcomm NPU 后端
+├── onnxruntime.dll                 — ONNX Runtime 核心
+├── onnxruntime_providers_qnn.dll   — QNN EP 提供程序
+├── 使用说明.txt                     — 部署说明
+├── model/
+│   ├── text_encoder.onnx + .bin    — CLIP 文本编码器 (378 MB)
+│   ├── unet.onnx + .bin            — UNet 去噪器 (841 MB)
+│   ├── vae.onnx + .bin             — VAE 解码器 (62 MB)
+│   ├── tokenizer.json              — CLIP 分词器词表 (2 MB)
+│   └── translator/
+│       ├── encoder.onnx            — 翻译编码器 (50 MB)
+│       ├── decoder_no_past.onnx    — 翻译解码器 (184 MB)
+│       ├── vocab.json              — 翻译词表 (1.5 MB)
+│       └── source.spm / target.spm — SentencePiece 模型
+└── output/                         — 生成图像保存目录
+
+总大小: 1.87 GB (391 MB 运行时 + 1520 MB 模型)
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+七、调试历史记录
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+问题 1: EPContext 节点无法识别
+  症状: "Could not find implementation for EPContext(1) node 'QNNContext'"
+  原因: OnnxRuntime.QNN 1.22.0 无法识别 ORT 1.24.x 编译的 QNN 上下文
+  解决: 升级 NuGet 包到 Microsoft.ML.OnnxRuntime.QNN 1.24.4
+
+问题 2: 点击加载模型后应用闪退
+  症状: 进程直接退出，无错误对话框
+  原因: PublishSingleFile 模式下 QnnHtp.dll 被打包在 exe 内部，
+        QNN EP 通过文件路径找不到 native DLLs，触发 native 层崩溃
+  解决: 去掉 PublishSingleFile，改为自包含文件夹发布
+
+问题 3: UI 白色背景
+  症状: 窗口背景为白色，控件为黑色，暗色主题失效
+  原因: WPF 隐式 Window 样式无法从外部 ResourceDictionary 生效
+  解决: 在 Window XAML 标签上直接设置 Background/Foreground/FontFamily
+
+问题 4: QNN EP 检测后仍然 CPU 回退
+  症状: 模型加载成功但使用 CPU 而非 NPU
+  原因: backend_path 使用相对路径 "QnnHtp.dll"，部署后工作目录不同
+  解决: 使用绝对路径 Path.Combine(AppContext.BaseDirectory, "QnnHtp.dll")
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+八、提示词记录 (开发过程中使用的关键提示词)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+1. "可以 帮我做成.NET 最后做到单个exe 发布。"
+   → 创建 .NET 9 WPF 项目，完整移植 Python 代码到 C#
+
+2. "模型加载失败: 加载模型 'text_encoder' 失败: [ErrorCode:NotImplemented]
+    Could not find an implementation for EPContext(1) node with name 'QNNContext'"
+   → 升级 OnnxRuntime.QNN 从 1.22.0 到 1.24.4
+
+3. (同样的 EPContext 错误再次出现)
+   → 重写 NpuEngine QNN EP 检测逻辑，添加 probe 机制和 forceQnn 策略
+
+4. "这次可以运行了，请你优化下整体的UI界面，当前界面背景是白色的
+    元素是黑色的 请你统一使用黑色，并且优化整个UI。"
+   → 修复 WPF 暗色主题: 直接设置 Window 属性、重写 TextBox ControlTemplate、
+     卡片式布局分组
+
+5. "可以了 请你重新打包成单个exe 把模型也包括进去，实现在市场活动
+    直接拷贝到高通的机器上双击即可直接运行。"
+   → 创建 build_deploy.ps1 一键打包脚本，输出完整部署文件夹
+
+6. "点击加载模型后直接闪退了"
+   → 发现 PublishSingleFile 与 QNN EP 不兼容，改为文件夹发布
+   → 添加全局异常处理防止闪退
+   → QNN backend_path 使用绝对路径
+
+7. "请你以这一版本作为里程碑2.0..."
+   → 创建本文档，Git 提交 + 标签 v2.0，推送 GitHub
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+九、性能参考 (Snapdragon X Elite NPU)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  Python 版本 (里程碑 1.0):
+    总耗时:     ~4.5 秒
+    文本编码:   ~29 ms
+    去噪 (20步): ~4.2 秒 (~210 ms/步)
+    VAE 解码:   ~296 ms
+
+  .NET 版本 (里程碑 2.0):
+    性能预期与 Python 版本相当 (相同的 ONNX 模型和 QNN 后端)
+    运行时开销差异可忽略
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+十、后续迭代方向 (备忘)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  - 负向提示词支持
+  - 图像分辨率选择 (512x512 / 768x768)
+  - 批量生成模式
+  - 图片历史记录浏览
+  - 更多 SD 模型切换 (v1.5 / SDXL)
+
+===============================================================================
+  文档结束 — Stable Diffusion NPU Demo 里程碑 2.0
+===============================================================================
